@@ -1,0 +1,6 @@
+# Scripts do Windows precisam de CRLF (o .cmd pode quebrar com LF).
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.js  text eol=lf
+*.md  text eol=lf
+*.png binary
