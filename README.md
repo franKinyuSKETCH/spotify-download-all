@@ -1,17 +1,61 @@
-# Spotify: baixar toda a biblioteca
+# Spotify Download All
+
+**Download your whole Spotify library for offline listening with one click, and pause/resume the queue.** A [Spicetify](https://spicetify.app) extension for the Spotify desktop app on Windows.
+
+[English](#english) · [Português](#português)
+
+![Buttons next to the Marketplace cart: cart, Download all, and Resume (paused). On the left, Spotify's own "Baixando 301 of 485" (Downloading) counter.](docs/botoes.png)
+
+## English
+
+Spotify only lets you download one playlist or album at a time. This adds two round buttons to the top bar, next to the Spicetify Marketplace cart:
+
+- **Download all** (arrow): marks every playlist, saved album and your Liked Songs for offline download. It asks for a second click within 5 seconds, so a stray click doesn't queue thousands of songs.
+- **Pause / Resume** (‖ / ▶): pauses the download queue and resumes it later. The pause survives restarts.
+
+It doesn't download anything by itself. It presses the same download button Spotify already has, for you, on each item. Spotify's own limits still apply: Premium is required, and the cap is about 10,000 songs per device.
+
+### Quick install
+
+1. Install the **Spotify desktop app** from spotify.com (the Microsoft Store version does not work with Spicetify) and log in once.
+2. Download this repo (**Code → Download ZIP**) and extract it.
+3. Double-click `instalar.cmd`, as a normal user, not as admin. It:
+   - checks for Spotify, and offers to swap the Store version for the desktop one;
+   - installs Spicetify if it's missing;
+   - installs the extension and restarts Spotify.
+   It asks before installing or uninstalling anything.
+
+Other modes:
+- `instalar.cmd -Verificar` checks status only.
+- `instalar.cmd -Reparar` fixes things after a Spotify update removes the buttons.
+- `instalar.cmd -Desinstalar` removes only the extension.
+
+### How pause works
+
+Spotify has no "pause download". **Pause** removes items still at 0% from the queue and saves the list in `localStorage`. The item already downloading finishes, so no progress is lost. **Resume** queues them again. Spotify re-registers them gradually, about 6 every 20 s.
+
+### If it breaks
+
+The extension uses undocumented internal Spotify APIs (`Spicetify.Platform.LibraryAPI` and `OfflineAPI`), which can change with Spotify updates. The step-by-step troubleshooting guide is below, in Portuguese, under **Quando quebrar**. The code comments in `baixar-tudo.js` describe every API used. Console messages are prefixed with `[BaixarTudo]`, and `window.BaixarTudo` exposes `run`, `pausar` (pause), `retomar` (resume), `coletar` (collect) and `status`.
+
+> **Disclaimer:** not affiliated with Spotify. Modifying the client with Spicetify is against Spotify's Terms of Use; use at your own risk.
+
+Tested on 2026-11-28 with Spotify 1.3.11.2657 and Spicetify 2.46.7. MIT license.
+
+---
+
+## Português
 
 Dois botões circulares na barra superior do Spotify para Windows, ao lado do carrinho do Marketplace:
 
 - **Baixar** (seta para baixo): manda baixar (modo offline) todas as playlists, álbuns salvos e Músicas Curtidas de uma vez, em vez de ir um por um.
 - **Pausar / Retomar** (‖ / ▶): pausa a fila de downloads e depois retoma.
 
-![Botões ao lado do carrinho do Marketplace: carrinho, Baixar e Retomar (pausado). À esquerda, o contador "Baixando 301 of 485" do Spotify.](docs/botoes.png)
-
-*Da esquerda para a direita: o carrinho do Marketplace do Spicetify, o botão **Baixar** e o botão **Pausar/Retomar**, mostrado como ▶ porque a fila estava pausada. O contador "Baixando" é do próprio Spotify.*
+*Na imagem do topo, da esquerda para a direita: o carrinho do Marketplace do Spicetify, o botão **Baixar** e o botão **Pausar/Retomar**, mostrado como ▶ porque a fila estava pausada. O contador "Baixando" é do próprio Spotify.*
 
 Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e Spicetify 2.46.7.
 
-## Instalação rápida
+### Instalação rápida
 
 1. Tenha o **Spotify desktop** (do site, não o da Microsoft Store) instalado e já com login feito.
 2. Baixe este repositório: botão verde **Code → Download ZIP** e extraia.
@@ -19,7 +63,7 @@ Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e Spicet
 
 > **Aviso:** este projeto não tem relação com o Spotify. Modificar o cliente com o Spicetify vai contra os termos de uso do Spotify; use por sua conta. Nada é baixado fora do Spotify: a extensão só aperta, por você, o mesmo botão de download do app, e os limites do Spotify continuam valendo (cerca de 10.000 músicas por dispositivo, com Premium).
 
-## Arquivos
+### Arquivos
 
 | Arquivo | O que é |
 |---|---|
@@ -29,7 +73,7 @@ Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e Spicet
 | `README.md` | Este guia. |
 | `docs/botoes.png` | Print dos botões. |
 
-## Uso
+### Uso
 
 - **Instalar:** duplo clique em `instalar.cmd`. Rode como usuário comum, não como administrador.
 - **Baixar tudo:** clique no botão de download e clique de novo em até 5 segundos para confirmar.
@@ -42,7 +86,7 @@ Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e Spicet
 
 Limite do próprio Spotify: cerca de 10.000 músicas baixadas por dispositivo.
 
-## Como funciona
+### Como funciona
 
 1. O Spotify desktop é um app web dentro de um Chromium embutido (CEF).
 2. O [Spicetify](https://spicetify.app) modifica os arquivos da interface (`%APPDATA%\Spotify\Apps\xpui.spa`) para carregar extensões JS.
@@ -58,7 +102,7 @@ Limite do próprio Spotify: cerca de 10.000 músicas baixadas por dispositivo.
 
 Caminhos usados: Spotify em `%APPDATA%\Spotify`, Spicetify em `%LOCALAPPDATA%\spicetify` (executável) e `%APPDATA%\spicetify` (configuração em `config-xpui.ini`, extensões em `Extensions\`).
 
-## Quando quebrar (guia para quem for manter, inclusive agentes)
+### Quando quebrar (guia para quem for manter, inclusive agentes)
 
 Siga em ordem e pare quando achar a causa.
 
@@ -89,7 +133,7 @@ Siga em ordem e pare quando achar a causa.
    - **Inspecionar sem abrir o DevTools (útil para agentes):** feche o Spotify e abra com `"%APPDATA%\Spotify\Spotify.exe" --remote-debugging-port=9229`. Depois liste as páginas em `http://127.0.0.1:9229/json` e use o `webSocketDebuggerUrl` da página `xpui` com o Chrome DevTools Protocol (`Runtime.evaluate` para rodar JS, `Page.captureScreenshot` para tirar print). Ao terminar, feche e abra o Spotify normalmente, porque enquanto a porta estiver aberta qualquer programa local pode controlar o Spotify.
 4. **Depois de corrigir `baixar-tudo.js`:** rode `instalar.cmd` de novo. Ele copia o arquivo e reaplica. Atualize a data e as versões testadas no topo deste guia e do `.js`.
 
-### Regras ao editar
+#### Regras ao editar
 
 - `instalar.ps1` precisa continuar compatível com o **Windows PowerShell 5.1** (o `.cmd` usa `powershell.exe`). Não use `??`, `?:` nem `&&`.
 - Salve o `instalar.ps1` em **UTF-8 com BOM**, senão os acentos quebram no 5.1.
