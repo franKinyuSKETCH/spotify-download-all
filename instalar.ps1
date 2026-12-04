@@ -25,12 +25,30 @@
     atualiza o Spicetify e reaplica tudo.
 
 .PARAMETER Desinstalar
-    Remove só a extensão baixar-tudo.js (o Spicetify continua instalado).
+    Remove a extensão baixar-tudo.js e o auto-reparo (o Spicetify continua instalado).
+
+.PARAMETER AutoReparo
+    Ativa o reparo automático: cria a tarefa agendada do Windows
+    "Spotify Download All - auto reparo", que roda ao entrar no Windows e a cada
+    30 min. Ela só confere se o patch do Spicetify está no Spotify; se sumiu
+    (o Spotify se atualizou), repara sozinha. Com -Desativar, remove a tarefa.
+    Os arquivos usados pela tarefa são copiados para
+    %LOCALAPPDATA%\spotify-download-all, então esta pasta pode ser movida/apagada.
+
+.PARAMETER Desativar
+    Usado junto com -AutoReparo para desligar o reparo automático.
+
+.PARAMETER AutoCheck
+    Uso interno da tarefa agendada: confere o patch e repara em silêncio.
+    Escreve um log em %LOCALAPPDATA%\spotify-download-all\auto-reparo.log
+    (só quando precisou reparar).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Verificar
     powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -Reparar
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -AutoReparo
+    powershell -ExecutionPolicy Bypass -File .\instalar.ps1 -AutoReparo -Desativar
 
 .NOTES
     Criado em 2026-11-28. Testado com: Spotify 1.3.11.2657, Spicetify 2.46.7.
@@ -46,7 +64,10 @@
 param(
     [switch]$Verificar,
     [switch]$Reparar,
-    [switch]$Desinstalar
+    [switch]$Desinstalar,
+    [switch]$AutoReparo,
+    [switch]$Desativar,
+    [switch]$AutoCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +82,11 @@ $SpotifyStorePacote = 'SpotifyAB.SpotifyMusic'               # nome do pacote da
 $SpotifySetupUrl    = 'https://download.scdn.co/SpotifySetup.exe'   # instalador oficial
 $SpicetifyInstallUrl = 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1'  # script oficial
 $SpicetifyExePadrao = Join-Path $env:LOCALAPPDATA 'spicetify\spicetify.exe'
+# Auto-reparo
+$PastaAuto          = Join-Path $env:LOCALAPPDATA 'spotify-download-all'   # cópia usada pela tarefa
+$LogAuto            = Join-Path $PastaAuto 'auto-reparo.log'
+$NomeTarefa         = 'Spotify Download All - auto reparo'
+$IntervaloMin       = 30
 
 # --- Helpers de saída -------------------------------------------------------
 function Write-Etapa([string]$t) { Write-Host ''; Write-Host "==> $t" -ForegroundColor Cyan }
@@ -119,7 +145,12 @@ function Invoke-Spicetify([string[]]$argumentos) {
     $saida |
         Where-Object { $_.Trim() -and $_ -notmatch 'RemoteException' -and $_ -notmatch '^\s*[-\\|/] ' -and $_ -notmatch 'Patching files \[' } |
         ForEach-Object { Write-Host "      $($_.Trim())" }
-    $linhasErro = @($saida | Where-Object { $_ -match '^\s*error' })
+    # Ignora o aviso de "versão nova do Spicetify": ele consulta o GitHub a cada
+    # comando e, quando o GitHub limita as consultas (rate limit), imprime
+    # "error Cannot fetch latest release info" mesmo com o comando dando certo.
+    # (Isso derrubou o -Reparar e o auto-reparo em 2026-12-03.)
+    $linhasErro = @($saida | Where-Object {
+        $_ -match '^\s*error' -and $_ -notmatch 'latest release info|GitHub response|rate limit' })
     $temErro = ($LASTEXITCODE -ne 0) -or ($linhasErro.Count -gt 0)
     return (-not $temErro)
 }
@@ -149,12 +180,102 @@ function Get-PastaExtensoes {
 
 # Aplica as modificações. Se falhar (ex.: nunca foi feito backup, ou o Spotify
 # atualizou), tenta "backup apply" e depois "restore backup apply".
+# O sucesso é julgado pelo resultado real (Test-PatchAplicado), não só pela
+# saída do spicetify, que às vezes imprime "error" à toa.
 function Invoke-Aplicar {
-    if (Invoke-Spicetify @('apply')) { return $true }
-    Write-Aviso 'apply falhou; tentando "backup apply"...'
-    if (Invoke-Spicetify @('backup', 'apply')) { return $true }
+    if ((Invoke-Spicetify @('apply')) -and (Test-PatchAplicado)) { return $true }
+    if (Test-PatchAplicado) { return $true }
+    Write-Aviso 'apply não aplicou o patch; tentando "backup apply"...'
+    [void](Invoke-Spicetify @('backup', 'apply'))
+    if (Test-PatchAplicado) { return $true }
     Write-Aviso 'tentando "restore backup apply"...'
-    return (Invoke-Spicetify @('restore', 'backup', 'apply'))
+    [void](Invoke-Spicetify @('restore', 'backup', 'apply'))
+    return (Test-PatchAplicado)
+}
+
+# O patch do Spicetify está realmente no Spotify?
+# Quando o Spotify se atualiza, ele coloca um xpui.spa novo em Apps\ (o
+# Spicetify, ao aplicar, extrai esse .spa para a pasta Apps\xpui e o apaga).
+# A pasta xpui antiga pode continuar lá, então "wrapper existe" sozinho não
+# basta: exigimos também que NÃO exista xpui.spa. (Visto em 2026-12-03.)
+function Test-PatchAplicado {
+    $apps = Join-Path $SpotifyDir 'Apps'
+    return ((Test-Path (Join-Path $apps 'xpui\helper\spicetifyWrapper.js')) -and
+            -not (Test-Path (Join-Path $apps 'xpui.spa')))
+}
+
+function Copy-ExtensaoParaSpicetify {
+    if (-not (Test-Path $ArquivoExtensao)) { return }
+    $pasta = Get-PastaExtensoes
+    New-Item -ItemType Directory -Force -Path $pasta | Out-Null
+    Copy-Item $ArquivoExtensao (Join-Path $pasta $NomeExtensao) -Force
+}
+
+# Reparo depois de atualização do Spotify. Usado por -Reparar e pela tarefa.
+# Ordem importa (aprendido em 2026-12-03, Spotify 1.3.11 -> 1.3.12):
+#  - "spicetify upgrade" atualiza o Spicetify e, se o Spotify mudou de versão,
+#    JÁ refaz o backup e reaplica sozinho.
+#  - Rodar "backup apply" logo depois falhava, e o fallback "restore backup
+#    apply" deixava o Spotify SEM patch.
+#  Então: upgrade -> se o patch voltou, pronto -> senão Invoke-Aplicar
+#  (apply, e só se falhar, backup apply / restore backup apply).
+function Invoke-Reparo {
+    Copy-ExtensaoParaSpicetify
+    [void](Invoke-Spicetify @('upgrade'))
+    if (Test-PatchAplicado) { return $true }
+    return (Invoke-Aplicar)
+}
+
+# --- Auto-reparo (tarefa agendada) -------------------------------------------
+function Enable-AutoReparo {
+    # Copia o instalador e a extensão para uma pasta fixa, para a tarefa não
+    # depender de onde o usuário deixou o projeto (ex.: Downloads).
+    New-Item -ItemType Directory -Force -Path $PastaAuto | Out-Null
+    Copy-Item $PSCommandPath (Join-Path $PastaAuto 'instalar.ps1') -Force
+    Copy-Item $ArquivoExtensao (Join-Path $PastaAuto $NomeExtensao) -Force
+
+    $script = Join-Path $PastaAuto 'instalar.ps1'
+    # conhost --headless: roda o PowerShell sem abrir/piscar janela (Windows 11).
+    $acao = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\conhost.exe') `
+        -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -AutoCheck"
+    $usuario = "$env:USERDOMAIN\$env:USERNAME"
+    $gatilho = New-ScheduledTaskTrigger -AtLogOn -User $usuario
+    $gatilho.Delay = 'PT1M'   # espera 1 min após o login
+    $gatilho.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) `
+        -RepetitionInterval (New-TimeSpan -Minutes $IntervaloMin)).Repetition
+    $config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
+    $quem = New-ScheduledTaskPrincipal -UserId $usuario -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Settings $config `
+        -Principal $quem -Force `
+        -Description "Reaplica o Spicetify (e a extensão baixar-tudo.js) quando o Spotify se atualiza. Criado por instalar.ps1 -AutoReparo." | Out-Null
+}
+
+function Disable-AutoReparo {
+    if (Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $NomeTarefa -Confirm:$false
+    }
+    if (Test-Path $PastaAuto) { Remove-Item $PastaAuto -Recurse -Force }
+}
+
+# Chamado pela tarefa. Silencioso quando está tudo certo (não escreve nada).
+function Invoke-AutoCheck {
+    if (-not (Get-SpotifyDesktopVersao) -or -not (Get-SpicetifyExe)) { return 0 }
+    if (Test-PatchAplicado) { return 0 }
+
+    New-Item -ItemType Directory -Force -Path $PastaAuto | Out-Null
+    # Mantém o log pequeno: só as últimas 300 linhas.
+    if (Test-Path $LogAuto) { (Get-Content $LogAuto -Tail 300) | Set-Content $LogAuto -Encoding UTF8 }
+    Start-Transcript -Path $LogAuto -Append | Out-Null
+    try {
+        Write-Host "$(Get-Date -Format s) Patch sumiu (Spotify $(Get-SpotifyDesktopVersao)). Reparando..."
+        $ok = Invoke-Reparo
+        if ($ok) { Write-Host "$(Get-Date -Format s) Reparado." }
+        else { Write-Host "$(Get-Date -Format s) Falhou; tento de novo na próxima execução (o Spicetify pode ainda não suportar esta versão do Spotify)." }
+        if ($ok) { return 0 } else { return 1 }
+    } finally {
+        Stop-Transcript | Out-Null
+    }
 }
 
 # --- Instalação do Spotify desktop -----------------------------------------
@@ -189,8 +310,8 @@ function Show-Estado {
         Write-Ok "Config: $(Get-SpicetifyValor @('-c'))"
         # O Spotify, ao se atualizar, apaga o patch, e a config continua igual.
         # Por isso conferimos o arquivo que o Spicetify injeta na interface.
-        if (Test-Path (Join-Path $SpotifyDir 'Apps\xpui\helper\spicetifyWrapper.js')) {
-            Write-Ok 'Patch aplicado no Spotify (spicetifyWrapper.js presente).'
+        if (Test-PatchAplicado) {
+            Write-Ok 'Patch aplicado no Spotify.'
         } else {
             Write-Erro 'O Spotify está SEM o patch do Spicetify (provavelmente se atualizou). Rode com -Reparar.'
             $tudoOk = $false
@@ -212,6 +333,16 @@ function Show-Estado {
         else { Write-Erro 'Não registrada na config do Spicetify.'; $tudoOk = $false }
     }
 
+    Write-Etapa 'Auto-reparo'
+    $tarefa = Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
+    if ($tarefa) {
+        $info = $tarefa | Get-ScheduledTaskInfo
+        Write-Ok "Ativado ($($tarefa.State)). Última execução: $($info.LastRunTime), resultado: $($info.LastTaskResult) (0 = ok)."
+        if (Test-Path $LogAuto) { Write-Host "    Log dos reparos: $LogAuto" }
+    } else {
+        Write-Host '    Desativado (para ativar: auto-reparo.cmd).'
+    }
+
     Write-Host ''
     if ($tudoOk) {
         Write-Ok 'Tudo certo na instalação. Se o botão não aparece mesmo assim, o Spotify provavelmente atualizou: rode com -Reparar.'
@@ -225,6 +356,8 @@ function Show-Estado {
 # =============================================================================
 #  Execução
 # =============================================================================
+if ($AutoCheck) { exit (Invoke-AutoCheck) }   # tarefa agendada: sem cabeçalho nem perguntas
+
 Write-Host 'Spotify - Baixar toda a biblioteca (instalador)' -ForegroundColor White
 
 if ($Verificar) { if (Show-Estado) { Sair 0 } else { Sair 1 } }
@@ -244,27 +377,42 @@ if ($Desinstalar) {
     }
     $destino = Join-Path (Get-PastaExtensoes) $NomeExtensao
     if (Test-Path $destino) { Remove-Item $destino; Write-Ok "Arquivo removido: $destino" }
-    if (Invoke-Aplicar) { Write-Ok 'Extensão removida.'; Sair 0 } else { Sair 1 }
+    Disable-AutoReparo
+    if (Invoke-Aplicar) { Write-Ok 'Extensão e auto-reparo removidos.'; Sair 0 } else { Sair 1 }
+}
+
+# --- -AutoReparo [-Desativar] ------------------------------------------------
+if ($AutoReparo) {
+    if ($Desativar) {
+        Write-Etapa 'Desativando o auto-reparo'
+        Disable-AutoReparo
+        Write-Ok 'Auto-reparo desativado.'
+        Sair 0
+    }
+    Write-Etapa 'Ativando o auto-reparo'
+    if (-not (Test-Path $ArquivoExtensao)) { Write-Erro "Não achei $NomeExtensao ao lado deste script."; Sair 1 }
+    Enable-AutoReparo
+    Write-Ok "Tarefa agendada criada: ""$NomeTarefa"" (ao entrar no Windows e a cada $IntervaloMin min)."
+    Write-Host  '    Ela só age quando o Spotify se atualiza e o patch some; aí repara sozinha'
+    Write-Host  '    (o Spotify reinicia). Para desligar: auto-reparo.cmd -Desativar'
+    if (-not (Test-PatchAplicado)) {
+        Write-Aviso 'O patch não está aplicado agora; reparando já...'
+        if (Invoke-Reparo) { Write-Ok 'Reparado.' } else { Write-Erro 'Não deu para reparar agora; a tarefa tenta de novo depois.' }
+    }
+    Sair 0
 }
 
 # --- -Reparar ----------------------------------------------------------------
 if ($Reparar) {
     Write-Etapa 'Reparando depois de atualização do Spotify'
     if (-not (Get-SpicetifyExe)) { Write-Erro 'Spicetify não instalado: rode sem parâmetros.'; Sair 1 }
-    [void](Invoke-Spicetify @('upgrade'))      # atualiza o próprio Spicetify (pode já estar na última)
-    # Garante que a versão mais nova da extensão desta pasta está instalada.
-    if (Test-Path $ArquivoExtensao) {
-        $pasta = Get-PastaExtensoes
-        New-Item -ItemType Directory -Force -Path $pasta | Out-Null
-        Copy-Item $ArquivoExtensao (Join-Path $pasta $NomeExtensao) -Force
+    if (Invoke-Reparo) {
+        # Mantém a cópia do auto-reparo igual a esta versão, se ele estiver ativo.
+        if (Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue) { Enable-AutoReparo }
+        Write-Ok 'Reparado.'; Sair 0
     }
-    # Ordem importa (aprendido em 2026-12-03, Spotify 1.3.11 -> 1.3.12): o
-    # "spicetify upgrade" acima já refaz o backup quando o Spotify atualizou.
-    # Rodar "backup apply" de novo em seguida falhava e o fallback
-    # "restore backup apply" deixava o Spotify SEM patch. Então: tenta "apply"
-    # primeiro e só usa backup/restore se ele falhar (Invoke-Aplicar).
-    if (Invoke-Aplicar) { Write-Ok 'Reparado.'; Sair 0 }
-    Write-Erro 'Não deu para reparar automaticamente. Veja "Quando quebrar" no README.md.'
+    Write-Erro 'Não deu para reparar automaticamente. O Spicetify pode ainda não suportar esta versão do Spotify;'
+    Write-Host '    tente de novo em alguns dias. Veja "Quando quebrar" no README.md.'
     Sair 1
 }
 
@@ -337,6 +485,7 @@ if ((Get-ExtensoesConfiguradas) -contains $NomeExtensao) {
 # 4. Aplicar
 Write-Etapa '4/4 Aplicando (o Spotify vai reiniciar)'
 if (Invoke-Aplicar) {
+    if (Get-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue) { Enable-AutoReparo }  # atualiza a cópia da tarefa
     Write-Host ''
     Write-Ok 'Pronto! Os botões Baixar e Pausar aparecem ao lado do carrinho, na barra superior do Spotify.'
     Write-Host '    Baixar: clique uma vez e de novo em até 5 s para confirmar.'

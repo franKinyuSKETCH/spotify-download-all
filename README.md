@@ -25,10 +25,18 @@ It doesn't download anything by itself. It presses the same download button Spot
    - installs the extension and restarts Spotify.
    It asks before installing or uninstalling anything.
 
+### After Spotify updates
+
+Every Spotify update wipes Spicetify's changes, and the buttons disappear with them. There are two ways to fix it:
+
+- **Automatic (recommended):** double-click `auto-reparo.cmd` once. It creates a Windows scheduled task that checks at login and every 30 minutes. If Spotify updated and the patch is gone, it repairs it silently and Spotify restarts. Otherwise it does nothing. Turn it off with `auto-reparo.cmd -Desativar`. Log: `%LOCALAPPDATA%\spotify-download-all\auto-reparo.log`.
+- **Manual:** double-click `reparar.cmd` whenever the buttons disappear.
+
+If Spotify ships a version Spicetify doesn't support yet, neither can fix it right away. Wait a few days for a new Spicetify release. The automatic task keeps retrying.
+
 Other modes:
-- `instalar.cmd -Verificar` checks status only.
-- `instalar.cmd -Reparar` fixes things after a Spotify update removes the buttons.
-- `instalar.cmd -Desinstalar` removes only the extension.
+- `instalar.cmd -Verificar` checks status only, including whether the patch is actually applied and whether auto-repair is on.
+- `instalar.cmd -Desinstalar` removes the extension and the auto-repair task.
 
 ### How pause works
 
@@ -68,6 +76,8 @@ Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e 1.3.12
 | Arquivo | O que é |
 |---|---|
 | `instalar.cmd` | Duplo clique para instalar. Repassa parâmetros para o `.ps1`. |
+| `reparar.cmd` | Reparo **manual**: duplo clique quando os botões sumirem depois de uma atualização do Spotify. |
+| `auto-reparo.cmd` | Reparo **automático**: duplo clique uma vez para ativar (`-Desativar` para desligar). |
 | `instalar.ps1` | Instalador: confere Spotify desktop → instala Spicetify se faltar → instala a extensão → `spicetify apply`. |
 | `baixar-tudo.js` | A extensão em si (roda dentro do Spotify). |
 | `README.md` | Este guia. |
@@ -80,8 +90,11 @@ Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e 1.3.12
 - **Pausar:** clique em ‖. Os itens que ainda estão em 0% saem da fila e ficam guardados. O item que já começou termina, para não perder o progresso. O botão vira ▶.
 - **Retomar:** clique em ▶. Tudo volta para a fila. O Spotify leva alguns minutos para registrar todos os itens de novo (cerca de 6 a cada 20 s), então o contador "Baixando X of Y" sobe aos poucos.
 - **Verificar o estado (não altera nada):** `instalar.cmd -Verificar`
-- **Depois que o Spotify atualizar e o botão sumir:** `instalar.cmd -Reparar`
-- **Remover só a extensão:** `instalar.cmd -Desinstalar`
+- **Depois que o Spotify atualizar:** cada atualização do Spotify apaga as modificações do Spicetify, e os botões somem junto. Há duas formas de resolver:
+  - **Automático (recomendado):** dê duplo clique em `auto-reparo.cmd` uma vez. Ele cria a tarefa agendada do Windows "Spotify Download All - auto reparo", que confere ao entrar no Windows e a cada 30 min se o patch sumiu. Se sumiu, ela repara em silêncio e o Spotify reinicia. Se não, não faz nada. Para desligar: `auto-reparo.cmd -Desativar`. A tarefa usa uma cópia dos arquivos em `%LOCALAPPDATA%\spotify-download-all`, então você pode mover ou apagar a pasta do projeto. O log fica no mesmo lugar, em `auto-reparo.log`, e só é escrito quando ela precisa reparar.
+  - **Manual:** dê duplo clique em `reparar.cmd` quando os botões sumirem.
+  - Se o Spotify lançar uma versão que o Spicetify ainda não suporta, nenhum dos dois resolve na hora: espere alguns dias por uma versão nova do Spicetify. A tarefa automática continua tentando.
+- **Remover a extensão e o auto-reparo:** `instalar.cmd -Desinstalar`
 - **Desfazer todos os downloads:** no console do Spotify, `Spicetify.Platform.OfflineAPI.removeAllDownloads()`. Isso apaga todas as músicas baixadas, inclusive as baixadas à mão.
 
 Limite do próprio Spotify: cerca de 10.000 músicas baixadas por dispositivo.
@@ -107,7 +120,7 @@ Caminhos usados: Spotify em `%APPDATA%\Spotify`, Spicetify em `%LOCALAPPDATA%\sp
 Siga em ordem e pare quando achar a causa.
 
 1. **Estado da instalação:** `instalar.cmd -Verificar`. Mostra versões, se a extensão está copiada e registrada.
-2. **O botão sumiu depois de uma atualização do Spotify:** é o caso mais comum. O Spotify sobrescreve os arquivos modificados. Rode `instalar.cmd -Reparar`. Ele faz `spicetify upgrade`, que já refaz o backup quando o Spotify mudou de versão, e depois `spicetify apply`. Só se o `apply` falhar ele tenta `backup apply` e, por último, `restore backup apply`. Aconteceu em 2026-12-03 (Spotify 1.3.11 → 1.3.12): o Spicetify sumiu da interface, e o `-Verificar` dizia "tudo certo" porque só confere a configuração. A pista era `%APPDATA%\Spotify\Apps` sem `xpui\helper\spicetifyWrapper.js`. Uma versão antiga do `-Reparar` rodava `backup apply` logo depois do `upgrade` e deixava o Spotify sem patch. Se o Spicetify ainda não suporta a versão nova do Spotify, espere uma release nova em https://github.com/spicetify/cli/releases.
+2. **O botão sumiu depois de uma atualização do Spotify:** é o caso mais comum. O Spotify sobrescreve os arquivos modificados. Rode `instalar.cmd -Reparar`. Ele faz `spicetify upgrade`, que já refaz o backup quando o Spotify mudou de versão, e depois `spicetify apply`. Só se o `apply` falhar ele tenta `backup apply` e, por último, `restore backup apply`. Aconteceu em 2026-12-03 (Spotify 1.3.11 → 1.3.12): o Spicetify sumiu da interface, e o `-Verificar` dizia "tudo certo" porque só confere a configuração. A pista era `%APPDATA%\Spotify\Apps` sem `xpui\helper\spicetifyWrapper.js`. Uma versão antiga do `-Reparar` rodava `backup apply` logo depois do `upgrade` e deixava o Spotify sem patch. Também vale saber: o Spicetify consulta o GitHub a cada comando para ver se há versão nova, e quando o GitHub limita as consultas ele imprime `error Cannot fetch latest release info ... rate limit` mesmo com o comando dando certo. Por isso o `instalar.ps1` ignora essa linha e julga o sucesso por `Test-PatchAplicado`: `Apps\xpui\helper\spicetifyWrapper.js` existe e `Apps\xpui.spa` não existe. Se o Spicetify ainda não suporta a versão nova do Spotify, espere uma release nova em https://github.com/spicetify/cli/releases.
 3. **O botão aparece mas não funciona, ou nem aparece com tudo instalado:**
    - `spicetify enable-devtools`, abra o Spotify e aperte `Ctrl+Shift+I`. Pode ser preciso digitar `allow pasting` antes de colar código.
    - Filtre o console por `[BaixarTudo]`:
