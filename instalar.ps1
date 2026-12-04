@@ -117,7 +117,7 @@ function Invoke-Spicetify([string[]]$argumentos) {
     # Esconde ruído: animação do spinner ("- Fazendo x", "\ Fazendo x"...), linhas
     # vazias e o "RemoteException" que o PowerShell 5.1 gera para stderr vazio.
     $saida |
-        Where-Object { $_.Trim() -and $_ -notmatch 'RemoteException' -and $_ -notmatch '^\s*[-\\|/] ' } |
+        Where-Object { $_.Trim() -and $_ -notmatch 'RemoteException' -and $_ -notmatch '^\s*[-\\|/] ' -and $_ -notmatch 'Patching files \[' } |
         ForEach-Object { Write-Host "      $($_.Trim())" }
     $linhasErro = @($saida | Where-Object { $_ -match '^\s*error' })
     $temErro = ($LASTEXITCODE -ne 0) -or ($linhasErro.Count -gt 0)
@@ -187,6 +187,14 @@ function Show-Estado {
     if ($exe) {
         Write-Ok "Instalado: $(Get-SpicetifyValor @('-v')) ($exe)"
         Write-Ok "Config: $(Get-SpicetifyValor @('-c'))"
+        # O Spotify, ao se atualizar, apaga o patch, e a config continua igual.
+        # Por isso conferimos o arquivo que o Spicetify injeta na interface.
+        if (Test-Path (Join-Path $SpotifyDir 'Apps\xpui\helper\spicetifyWrapper.js')) {
+            Write-Ok 'Patch aplicado no Spotify (spicetifyWrapper.js presente).'
+        } else {
+            Write-Erro 'O Spotify está SEM o patch do Spicetify (provavelmente se atualizou). Rode com -Reparar.'
+            $tudoOk = $false
+        }
     } else { Write-Erro 'Spicetify não instalado.'; $tudoOk = $false }
 
     Write-Etapa 'Extensão baixar-tudo.js'
@@ -250,8 +258,12 @@ if ($Reparar) {
         New-Item -ItemType Directory -Force -Path $pasta | Out-Null
         Copy-Item $ArquivoExtensao (Join-Path $pasta $NomeExtensao) -Force
     }
-    if (Invoke-Spicetify @('backup', 'apply')) { Write-Ok 'Reparado.'; Sair 0 }
-    if (Invoke-Spicetify @('restore', 'backup', 'apply')) { Write-Ok 'Reparado.'; Sair 0 }
+    # Ordem importa (aprendido em 2026-12-03, Spotify 1.3.11 -> 1.3.12): o
+    # "spicetify upgrade" acima já refaz o backup quando o Spotify atualizou.
+    # Rodar "backup apply" de novo em seguida falhava e o fallback
+    # "restore backup apply" deixava o Spotify SEM patch. Então: tenta "apply"
+    # primeiro e só usa backup/restore se ele falhar (Invoke-Aplicar).
+    if (Invoke-Aplicar) { Write-Ok 'Reparado.'; Sair 0 }
     Write-Erro 'Não deu para reparar automaticamente. Veja "Quando quebrar" no README.md.'
     Sair 1
 }

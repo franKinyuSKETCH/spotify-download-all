@@ -40,7 +40,7 @@ The extension uses undocumented internal Spotify APIs (`Spicetify.Platform.Libra
 
 > **Disclaimer:** not affiliated with Spotify. Modifying the client with Spicetify is against Spotify's Terms of Use; use at your own risk.
 
-Tested on 2026-11-28 with Spotify 1.3.11.2657 and Spicetify 2.46.7. MIT license.
+Tested on 2026-11-28 with Spotify 1.3.11.2657, and again on 2026-12-03 with Spotify 1.3.12.2781 (after an auto-update, fixed with `instalar.cmd -Reparar`), both with Spicetify 2.46.7. MIT license.
 
 ---
 
@@ -53,7 +53,7 @@ Dois botões circulares na barra superior do Spotify para Windows, ao lado do ca
 
 *Na imagem do topo, da esquerda para a direita: o carrinho do Marketplace do Spicetify, o botão **Baixar** e o botão **Pausar/Retomar**, mostrado como ▶ porque a fila estava pausada. O contador "Baixando" é do próprio Spotify.*
 
-Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e Spicetify 2.46.7.
+Criado em 2026-11-28. Extensão v2.0.0, testada com Spotify 1.3.11.2657 e 1.3.12.2781 (2026-12-03), com Spicetify 2.46.7.
 
 ### Instalação rápida
 
@@ -107,7 +107,7 @@ Caminhos usados: Spotify em `%APPDATA%\Spotify`, Spicetify em `%LOCALAPPDATA%\sp
 Siga em ordem e pare quando achar a causa.
 
 1. **Estado da instalação:** `instalar.cmd -Verificar`. Mostra versões, se a extensão está copiada e registrada.
-2. **O botão sumiu depois de uma atualização do Spotify:** é o caso mais comum. O Spotify sobrescreve os arquivos modificados. Rode `instalar.cmd -Reparar` (faz `spicetify upgrade` e `spicetify backup apply`, ou `restore backup apply` se o primeiro falhar). Se o Spicetify ainda não suporta a versão nova do Spotify, espere uma release nova em https://github.com/spicetify/cli/releases.
+2. **O botão sumiu depois de uma atualização do Spotify:** é o caso mais comum. O Spotify sobrescreve os arquivos modificados. Rode `instalar.cmd -Reparar`. Ele faz `spicetify upgrade`, que já refaz o backup quando o Spotify mudou de versão, e depois `spicetify apply`. Só se o `apply` falhar ele tenta `backup apply` e, por último, `restore backup apply`. Aconteceu em 2026-12-03 (Spotify 1.3.11 → 1.3.12): o Spicetify sumiu da interface, e o `-Verificar` dizia "tudo certo" porque só confere a configuração. A pista era `%APPDATA%\Spotify\Apps` sem `xpui\helper\spicetifyWrapper.js`. Uma versão antiga do `-Reparar` rodava `backup apply` logo depois do `upgrade` e deixava o Spotify sem patch. Se o Spicetify ainda não suporta a versão nova do Spotify, espere uma release nova em https://github.com/spicetify/cli/releases.
 3. **O botão aparece mas não funciona, ou nem aparece com tudo instalado:**
    - `spicetify enable-devtools`, abra o Spotify e aperte `Ctrl+Shift+I`. Pode ser preciso digitar `allow pasting` antes de colar código.
    - Filtre o console por `[BaixarTudo]`:
